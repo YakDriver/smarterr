@@ -607,7 +607,7 @@ func (cfg *Config) RenderTemplate(ctx context.Context, name string, values map[s
 	}
 
 	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, values)
+	err = renderTemplate(&buf, tmpl.Root, map[string]any(values))
 	if err != nil {
 		return "", err
 	}

@@ -468,3 +468,57 @@ func TestTokenResolve_ParameterEmptyVsMissing(t *testing.T) {
 		t.Errorf("missing parameter: got %q, want %q", got, want)
 	}
 }
+
+func TestConfig_RenderTemplate_NonReflectiveRenderer(t *testing.T) {
+	// Mirrors terraform-provider-aws's internal/service/smarterr.hcl
+	// error_detail/diagnostic_detail templates: an {{if}} conditional
+	// plus a nested map field path (.diag.summary), the actual
+	// production shape the non-reflective renderer in
+	// exec_norefmethod.go has to support faithfully.
+	cfg := &Config{
+		Templates: []Template{{
+			Name:   "detail",
+			Format: `{{if .identifier}}ID: {{.identifier}}` + "\n" + `{{end}}Cause:{{if .subaction}} While {{.subaction}},{{end}} {{.diag.summary}}`,
+		}},
+		Smarterr: &Smarterr{TokenErrorMode: new("placeholder")},
+	}
+
+	t.Run("with identifier and subaction", func(t *testing.T) {
+		values := map[string]any{
+			"identifier": "abc123",
+			"subaction":  "creating",
+			"diag":       map[string]any{"summary": "something broke"},
+		}
+		out, err := cfg.RenderTemplate(context.Background(), "detail", values)
+		if err != nil {
+			t.Fatalf("RenderTemplate error: %v", err)
+		}
+		want := "ID: abc123\nCause: While creating, something broke"
+		if out != want {
+			t.Errorf("RenderTemplate output = %q, want %q", out, want)
+		}
+	})
+
+	t.Run("without identifier or subaction", func(t *testing.T) {
+		// Explicit empty strings, not omitted keys: smarterr's own
+		// fallback pre-population (CollectTemplateVariables) fills in
+		// any referenced-but-absent var with a non-empty placeholder
+		// before rendering even starts - including vars only
+		// referenced inside an {{if}} guard - so an omitted key would
+		// exercise that fallback behavior instead of the false branch
+		// this test is for.
+		values := map[string]any{
+			"identifier": "",
+			"subaction":  "",
+			"diag":       map[string]any{"summary": "something broke"},
+		}
+		out, err := cfg.RenderTemplate(context.Background(), "detail", values)
+		if err != nil {
+			t.Fatalf("RenderTemplate error: %v", err)
+		}
+		want := "Cause: something broke"
+		if out != want {
+			t.Errorf("RenderTemplate output = %q, want %q", out, want)
+		}
+	})
+}
